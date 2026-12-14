@@ -6,17 +6,18 @@ Entries that name several artists at once, such as `Artist A & Artist B` or `Art
 
 ## Requirements
 
-- Python 3.9 or newer
-- The [`ibroadcast`](https://pypi.org/project/ibroadcast/) package
+- Python 3.9 or newer with `venv` support (on Ubuntu, including 26.04, the `python3-venv` package)
 - An iBroadcast account, and an app `client_id` for the first login
 
 ## Install
 
 ```bash
+sudo apt install python3-venv
 git clone https://github.com/bonelifer/ibroadcast-artists.git
 cd ibroadcast-artists
-python3 -m pip install -r requirements.txt
 ```
+
+There is nothing to `pip install`. The first time it needs to contact iBroadcast, the script creates a private virtual environment, `.ibroadcast-artists-venv`, next to itself and installs the [`ibroadcast`](https://pypi.org/project/ibroadcast/) package there. Later runs reuse it, and it is rebuilt automatically when `requirements.txt` changes or a system upgrade replaces Python.
 
 ## Get a client_id
 
