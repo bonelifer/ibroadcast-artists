@@ -3,5 +3,8 @@ config.ini
 artists.txt
 artists-*.txt
 
+# Virtual environment the script creates for itself
+.ibroadcast-artists-venv/
+
 # Python bytecode
 __pycache__/

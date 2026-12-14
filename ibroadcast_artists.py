@@ -22,20 +22,28 @@ Settings (client_id, output path, token cache path) can be supplied via
 config.ini instead of command-line flags; copy config.ini.example to
 config.ini and fill it in. Precedence is: command-line flags, then
 config.ini, then the built-in defaults below.
+
+The packages in requirements.txt are installed into a private virtual
+environment (.ibroadcast-artists-venv next to this script), which the script
+creates on first use and then re-runs itself in. Nothing needs to be
+installed or activated by hand.
 """
 
 import argparse
 import configparser
 import json
+import os
 import re
+import subprocess
 import sys
+import venv
 from pathlib import Path
-
-import ibroadcast
 
 DEFAULT_CONFIG_FILE = Path(__file__).parent / "config.ini"
 DEFAULT_TOKEN_FILE = Path(__file__).parent / ".ibroadcast_token.json"
 DEFAULT_OUTPUT_FILE = Path(__file__).parent / "artists.txt"
+VENV_DIR = Path(__file__).resolve().parent / ".ibroadcast-artists-venv"
+REQUIREMENTS_FILE = Path(__file__).resolve().parent / "requirements.txt"
 SCOPES = ["user.library:read"]
 
 # Multi-artist join separators, in priority order: a name is bucketed under
@@ -64,6 +72,90 @@ SEPARATOR_RULES: list[tuple[str, re.Pattern]] = [
     ("x", re.compile(r" x ", re.IGNORECASE)),
     ("orch", re.compile(r"\borch\.?\b", re.IGNORECASE)),
 ]
+
+
+def environment_is_ready(
+    python: Path, installed_file: Path, requirements: str
+) -> bool:
+    """Return whether the private environment can be used as it is.
+
+    python is the environment's interpreter, installed_file the copy of
+    requirements.txt saved after the last successful install, and
+    requirements the current contents of requirements.txt. The import check
+    catches a system Python upgrade (e.g. Ubuntu 24.04 to 26.04), which
+    leaves the installed packages behind under the old Python version.
+    """
+    if not python.exists() or not installed_file.is_file():
+        return False
+    if installed_file.read_text(encoding="utf-8") != requirements:
+        return False
+    probe = subprocess.run(
+        [str(python), "-I", "-c", "import ibroadcast"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+def ensure_environment(argv: list[str]) -> None:
+    """Re-run this script with argv inside its private virtual environment.
+
+    Returns immediately when already running there. Otherwise the environment
+    is created, or rebuilt if it is out of date or broken, and the current
+    process is replaced. Exits with a message if setup fails.
+    """
+    if Path(sys.prefix).resolve() == VENV_DIR.resolve():
+        return
+
+    python = VENV_DIR / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    installed_file = VENV_DIR / "installed-requirements.txt"
+    requirements = REQUIREMENTS_FILE.read_text(encoding="utf-8")
+
+    if not environment_is_ready(python, installed_file, requirements):
+        # Rebuilding clears the directory, so make sure it really is a venv.
+        if VENV_DIR.exists() and not (VENV_DIR / "pyvenv.cfg").is_file():
+            raise SystemExit(
+                f"{VENV_DIR} exists but is not a virtual environment; "
+                "move it out of the way and run this script again."
+            )
+        print(f"Setting up private Python environment: {VENV_DIR}", flush=True)
+        try:
+            venv.EnvBuilder(with_pip=True, clear=True).create(VENV_DIR)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise SystemExit(
+                f"Could not create {VENV_DIR}: {exc}\n"
+                "On Ubuntu, install venv support with: "
+                "sudo apt install python3-venv"
+            ) from exc
+        try:
+            subprocess.run(
+                [
+                    str(python),
+                    "-I",
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--no-input",
+                    "--quiet",
+                    "-r",
+                    str(REQUIREMENTS_FILE),
+                ],
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise SystemExit(
+                f"Could not install the packages in {REQUIREMENTS_FILE}; "
+                "see the pip error above."
+            ) from exc
+        # Written last, so an interrupted setup is redone on the next run.
+        installed_file.write_text(requirements, encoding="utf-8")
+
+    script = str(Path(__file__).resolve())
+    os.execv(str(python), [str(python), "-I", script, *argv])
 
 
 def load_config(config_file: Path) -> configparser.SectionProxy:
@@ -98,6 +190,9 @@ def authenticate(client_id: str, token_file: Path):
 
     A cached token is reused when possible.
     """
+    # Only installed in the private environment; see ensure_environment().
+    import ibroadcast
+
     saved = load_token_set(token_file)
     if saved:
         token_set = ibroadcast.oauth.TokenSet.from_dict(saved)
@@ -322,6 +417,8 @@ def main() -> int:
             "client_id is required for the first run (no cached token found); "
             "pass --client-id or set it in config.ini"
         )
+
+    ensure_environment(sys.argv[1:])
 
     client = authenticate(client_id, token_file)
     artist_names = fetch_artist_names(client)
