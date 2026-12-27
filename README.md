@@ -2,6 +2,8 @@
 
 Exports every artist name in your [iBroadcast](https://www.ibroadcast.com/) music library to a sorted, deduplicated text file.
 
+Part of [MPD Music Tools](https://github.com/bonelifer/mpd-music-tools), a list of related tools for MPD, myMPD and music libraries.
+
 Entries that name several artists at once, such as `Artist A & Artist B` or `Artist A feat. Artist B`, are written to separate files, so the main list holds single artists only.
 
 ## Requirements
